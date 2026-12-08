@@ -1,0 +1,40 @@
+# Builds the add-on image on GitHub so Home Assistant only downloads it instead of building it on the host.
+name: Build Bambu STL Druck image
+
+on:
+  push:
+    paths:
+      - "bambu_stl_print/**"
+      - ".github/workflows/build-bambu-stl-print.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-check
+        run: cd bambu_stl_print && python3 test_app.py
+      - name: Read version
+        id: v
+        run: |
+          echo "version=$(sed -n 's/^version: "\(.*\)"$/\1/p' bambu_stl_print/config.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: bambu_stl_print
+          push: true
+          tags: ghcr.io/toppi1978/amd64-bambu-stl-print:${{ steps.v.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Toppi1978/HA_divera-alarm
+            io.hass.type=addon
+            io.hass.arch=amd64
+            io.hass.version=${{ steps.v.outputs.version }}

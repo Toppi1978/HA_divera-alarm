@@ -1,0 +1,21 @@
+name: Bambu STL Druck
+version: "1.0.9"
+slug: bambu_stl_print
+image: "ghcr.io/toppi1978/{arch}-bambu-stl-print"
+description: STL vom iPhone hochladen, mit OrcaSlicer slicen und auf dem Bambu Lab drucken
+arch:
+  - amd64
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:printer-3d-nozzle
+panel_title: 3D-Druck
+homeassistant_api: true
+options:
+  printer_ip: ""
+  access_code: ""
+  printer_profile: "Bambu Lab A1 0.4 nozzle"
+schema:
+  printer_ip: str
+  access_code: password
+  printer_profile: str
