@@ -188,6 +188,9 @@ def run_job(data, filename, params, opts, resolve):
             remote = re.sub(r"[^A-Za-z0-9_-]", "_", Path(filename).stem)[:40] + ".gcode.3mf"
             log(f"Übertrage {remote} an den Drucker ({opts['printer_ip']}) …")
             upload(opts["printer_ip"], opts["access_code"], result, remote)
+            if params["dry_run"]:  # test hook (?dry=1): everything except starting the print
+                log("✅ Testlauf: Datei liegt auf dem Drucker, Druck wurde NICHT gestartet.")
+                return
             log("Starte Druck …")
             ams = params["ams_slot"]
             ha("services/bambu_lab/print_project_file", {
@@ -298,6 +301,7 @@ def make_handler(opts, raw, resolve):
                     "process": q["process"], "filament": q["filament"],
                     "infill": int(q.get("infill", 15)), "supports": q.get("supports") == "1",
                     "ams_slot": int(q.get("ams", 0)),
+                    "dry_run": q.get("dry") == "1",
                 }
             except (KeyError, ValueError):
                 return self.send(400, "Ungültige Einstellungen.")

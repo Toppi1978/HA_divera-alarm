@@ -87,5 +87,13 @@ assert calls[0] == ("upload", "192.0.2.5", "Halter_v2.gcode.3mf", True), calls
 svc = calls[-1]
 assert svc[1] == "services/bambu_lab/print_project_file" and svc[2]["device_id"] == "dev123", svc
 assert svc[2]["filepath"] == "Halter_v2.gcode.3mf" and svc[2]["use_ams"] is True and svc[2]["ams_mapping"] == "1", svc
+n = len(calls)
+assert req(q + "&dry=1", b"solid x")[0] == 202
+for _ in range(50):
+    if not json.loads(req("status")[1])["running"]:
+        break
+    time.sleep(0.1)
+assert "Testlauf" in json.loads(req("status")[1])["log"]
+assert [c[0] for c in calls[n:]] == ["upload"], calls[n:]
 srv.shutdown()
 print("OK")
