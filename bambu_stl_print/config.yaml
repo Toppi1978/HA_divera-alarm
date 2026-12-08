@@ -1,6 +1,7 @@
 name: Bambu STL Druck
-version: "1.0.8"
+version: "1.0.9"
 slug: bambu_stl_print
+image: "ghcr.io/toppi1978/{arch}-bambu-stl-print"
 description: STL vom iPhone hochladen, mit OrcaSlicer slicen und auf dem Bambu Lab drucken
 arch:
   - amd64
