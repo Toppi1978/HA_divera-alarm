@@ -119,7 +119,9 @@ def ha(path, payload):
 
 
 def printer_device_id():
-    tpl = "{{ integration_entities('bambu_lab') | select('search', 'print_status') | map('device_id') | first }}"
+    # entity ids are translated, so pick the bambu_lab device that hangs off no other device (AMS units do)
+    tpl = ("{{ integration_entities('bambu_lab') | map('device_id') | reject('none') | unique"
+           " | select('is_device_attr', 'via_device_id', None) | first }}")
     dev = ha("template", {"template": tpl}).strip()
     if not dev or dev == "None":
         raise RuntimeError("Kein Bambu-Lab-Drucker in Home Assistant gefunden (Integration 'bambu_lab').")
