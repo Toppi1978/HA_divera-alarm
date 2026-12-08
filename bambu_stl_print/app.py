@@ -140,7 +140,7 @@ def slice_info(path):
     return (int(t.group(1)) if t else None), (float(w.group(1)) if w else None)
 
 
-def slice_model(model, workdir, resolve, printer, process, filament, infill, supports):
+def slice_model(model, workdir, resolve, printer, process, filament, infill, supports, copies=1):
     machine = resolve(printer)
     # The headless slicer insists on an extruder reset per layer with relative E; harmless for the printer.
     machine["before_layer_change_gcode"] = machine.get("before_layer_change_gcode", "") + "\nG92 E0\n"
@@ -159,12 +159,16 @@ def slice_model(model, workdir, resolve, printer, process, filament, infill, sup
         "--load-filaments", str(workdir / "filament.json"),
         "--outputdir", str(workdir),
         "--export-3mf", out,
-        str(model),
+        *[str(model)] * copies,  # each path becomes its own object, which --arrange packs onto the plate
     ]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
     result = workdir / out
     if r.returncode != 0 or not result.exists():
         raise RuntimeError(f"Slicen fehlgeschlagen (Code {r.returncode}):\n{(r.stdout + r.stderr)[-3000:]}")
+    with zipfile.ZipFile(result) as z:
+        plates = z.read("Metadata/slice_info.config").decode(errors="ignore").count("<plate>")
+    if plates > 1:
+        raise RuntimeError(f"{copies} Stück passen nicht auf eine Platte ({plates} Platten nötig). Bitte weniger Stück wählen.")
     return result
 
 
@@ -185,9 +189,9 @@ def run_job(data, filename, params, opts, resolve):
             workdir = Path(tmp)
             model = workdir / filename
             model.write_bytes(data)
-            log(f"Slice {filename} ({params['process']}, {params['filament']}, {params['infill']} % Infill, Stützen {'an' if params['supports'] else 'aus'}) …")
+            log(f"Slice {filename} ({params['process']}, {params['filament']}, {params['infill']} % Infill, Stützen {'an' if params['supports'] else 'aus'}, {params['copies']} Stück) …")
             result = slice_model(model, workdir, resolve, opts["printer_profile"], params["process"],
-                                 params["filament"], params["infill"], params["supports"])
+                                 params["filament"], params["infill"], params["supports"], params["copies"])
             secs, grams = slice_info(result)
             if secs:
                 log(f"Fertig gesliced: ca. {secs // 3600} h {secs % 3600 // 60} min, {grams or '?'} g Filament.")
@@ -251,6 +255,7 @@ pre{white-space:pre-wrap;background:#000;padding:12px;border-radius:8px;font-siz
 <label for="infill">Füllung (%)</label><input type="number" id="infill" min="0" max="100" value="15">
 <label for="ams">Filament-Quelle</label><select id="ams"><option value="0">Externe Spule</option>
 <option value="1">AMS Slot 1</option><option value="2">AMS Slot 2</option><option value="3">AMS Slot 3</option><option value="4">AMS Slot 4</option></select>
+<label for="copies">Anzahl (auf einer Platte)</label><input type="number" id="copies" min="1" max="50" value="1">
 <div class="check"><input type="checkbox" id="supports"><label for="supports" style="margin:0">Stützstrukturen</label></div>
 <div class="check"><input type="checkbox" id="clear" required><label for="clear" style="margin:0">Druckbett ist leer und sauber</label></div>
 <button id="go">Slicen &amp; drucken</button>
@@ -268,7 +273,7 @@ $('f').onsubmit = async e => {
   e.preventDefault();
   const file = $('file').files[0];
   const q = new URLSearchParams({name: file.name, process: $('process').value, filament: $('filament').value,
-    infill: $('infill').value, supports: $('supports').checked ? 1 : 0, ams: $('ams').value});
+    infill: $('infill').value, supports: $('supports').checked ? 1 : 0, ams: $('ams').value, copies: $('copies').value});
   $('go').disabled = true; $('log').textContent = 'Lade hoch …';
   const r = await fetch('start?' + q, {method: 'POST', body: file});
   if (!r.ok) { $('log').textContent = await r.text(); $('go').disabled = false; return; }
@@ -319,13 +324,15 @@ def make_handler(opts, raw, resolve):
                     "infill": int(q.get("infill", 15)), "supports": q.get("supports") == "1",
                     "ams_slot": int(q.get("ams", 0)),
                     "dry_run": q.get("dry") == "1",
+                    "copies": int(q.get("copies", 1)),
                 }
             except (KeyError, ValueError):
                 return self.send(400, "Ungültige Einstellungen.")
             if not name.lower().endswith(ALLOWED_EXT):
                 return self.send(400, "Bitte eine STL-, 3MF-, OBJ- oder STEP-Datei wählen.")
             if params["process"] not in processes or params["filament"] not in filaments \
-                    or not 0 <= params["infill"] <= 100 or not 0 <= params["ams_slot"] <= 4:
+                    or not 0 <= params["infill"] <= 100 or not 0 <= params["ams_slot"] <= 4 \
+                    or not 1 <= params["copies"] <= 50:
                 return self.send(400, "Ungültige Einstellungen.")
             if not 0 < size <= MAX_UPLOAD:
                 return self.send(400, "Datei ist leer oder größer als 200 MB.")

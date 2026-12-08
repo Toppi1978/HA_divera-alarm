@@ -4,6 +4,7 @@ import os
 import tempfile
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
 import zipfile
@@ -43,7 +44,9 @@ proc = json.load(open(a[a.index('--load-settings') + 1].split(';')[1]))
 assert proc['sparse_infill_density'] == '30%' and proc['enable_support'] == '1', proc
 assert 'G92 E0' in json.load(open(a[a.index('--load-settings') + 1].split(';')[0]))['before_layer_change_gcode']
 with zipfile.ZipFile(out, 'w') as z:
-    z.writestr('Metadata/slice_info.config', '<metadata key="prediction" value="3720"/><metadata key="weight" value="12.5"/>')
+    models = [x for x in a if x.endswith('.stl')]
+    plates = '<plate>' * (1 if len(models) <= 20 else 2)
+    z.writestr('Metadata/slice_info.config', plates + '<metadata key="prediction" value="3720"/><metadata key="weight" value="12.5"/>')
 """)
 fake.chmod(0o755)
 xvfb = tmp / "bin/xvfb-run"
@@ -75,7 +78,7 @@ assert status == 200 and "0.20mm Standard @BBL A1" in page and "X1C" not in page
 assert req("start?name=a.exe&process=0.20mm Standard @BBL A1&filament=Bambu PLA Basic @BBL A1".replace(" ", "%20"), b"x")[0] == 400
 assert req("start?name=a.stl&process=evil&filament=Bambu%20PLA%20Basic%20%40BBL%20A1", b"x")[0] == 400
 
-q = "start?name=Halter%20v2.stl&process=0.20mm%20Standard%20%40BBL%20A1&filament=Bambu%20PLA%20Basic%20%40BBL%20A1&infill=30&supports=1&ams=2"
+q = "start?name=Halter%20v2.stl&process=0.20mm%20Standard%20%40BBL%20A1&filament=Bambu%20PLA%20Basic%20%40BBL%20A1&infill=30&supports=1&ams=2&copies=20"
 assert req(q, b"solid x")[0] == 202
 for _ in range(50):
     if not json.loads(req("status")[1])["running"]:
@@ -83,7 +86,7 @@ for _ in range(50):
     time.sleep(0.1)
 log = json.loads(req("status")[1])["log"]
 assert "✅ Druck gestartet." in log, log
-assert "1 h 2 min, 12.5 g" in log, log
+assert "1 h 2 min, 12.5 g" in log and "20 Stück" in log, log
 assert calls[0] == ("upload", "192.0.2.5", "Halter_v2.gcode.3mf", True), calls
 svc = calls[-2]
 assert svc[1] == "services/bambu_lab/print_project_file" and svc[2]["device_id"] == "dev123", svc
@@ -96,9 +99,18 @@ for _ in range(50):
     time.sleep(0.1)
 assert "Testlauf" in json.loads(req("status")[1])["log"]
 assert [c[0] for c in calls[n:]] == ["upload"], calls[n:]
+# too many copies for one plate: refuse instead of printing only part of them
+assert req(q.replace("copies=20", "copies=21") + "&dry=1", b"solid x")[0] == 202
+for _ in range(50):
+    if not json.loads(req("status")[1])["running"]:
+        break
+    time.sleep(0.1)
+assert "passen nicht auf eine Platte" in json.loads(req("status")[1])["log"]
+assert req(q.replace("copies=20", "copies=51"), b"solid x")[0] == 400
+
 # printer ignores the start: no false success
 app.START_CHECKS = 2
-app.time.sleep = lambda s: None
+app.time = types.SimpleNamespace(sleep=lambda s: None, strftime=time.strftime)  # not the shared time module
 app.ha = lambda path, payload: "False" if "device_entities" in str(payload) else "dev123"
 assert req(q, b"solid x")[0] == 202
 for _ in range(50):

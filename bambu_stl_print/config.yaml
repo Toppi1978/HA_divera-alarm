@@ -1,5 +1,5 @@
 name: Bambu STL Druck
-version: "1.0.6"
+version: "1.0.7"
 slug: bambu_stl_print
 description: STL vom iPhone hochladen, mit OrcaSlicer slicen und auf dem Bambu Lab drucken
 arch:
