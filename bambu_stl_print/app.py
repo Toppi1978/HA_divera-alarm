@@ -21,6 +21,7 @@ PROFILES = ORCA / "resources" / "profiles" / "BBL"
 OPTIONS_FILE = Path(os.environ.get("OPTIONS_FILE", "/data/options.json"))
 ALLOWED_EXT = (".stl", ".3mf", ".obj", ".step", ".stp")
 MAX_UPLOAD = 200 * 1024 * 1024
+START_CHECKS = 18  # x 5 s: the A1 needs a while to report "prepare"
 
 
 # ---------- profiles ----------
@@ -198,8 +199,9 @@ def run_job(data, filename, params, opts, resolve):
                 return
             log("Starte Druck …")
             ams = params["ams_slot"]
+            device = printer_device_id()
             ha("services/bambu_lab/print_project_file", {
-                "device_id": printer_device_id(),
+                "device_id": device,
                 "filepath": remote,
                 "plate": 1,
                 "timelapse": False,
@@ -210,7 +212,17 @@ def run_job(data, filename, params, opts, resolve):
                 "use_ams": ams > 0,
                 "ams_mapping": str(ams - 1) if ams > 0 else "0",
             })
-            log("✅ Druck gestartet.")
+            # The service call succeeds even when the printer firmware ignores it, so wait for the printer itself.
+            started = ("{{ device_entities('%s') | select('match', 'sensor\\.') | map('states')"
+                       " | select('in', ['prepare', 'running', 'slicing']) | list | count > 0 }}" % device)
+            for _ in range(START_CHECKS):
+                if ha("template", {"template": started}).strip() == "True":
+                    log("✅ Druck gestartet.")
+                    return
+                time.sleep(5)
+            log("⚠️ Der Drucker hat den Start nicht bestätigt. Die Datei liegt auf der SD-Karte und kann am Drucker "
+                "gestartet werden. Häufige Ursache: neue Bambu-Firmware blockiert Steuerbefehle aus Home Assistant "
+                "(am Drucker LAN-Modus + Entwicklermodus einschalten).")
     except Exception as e:  # report every failure to the user on the page
         log(f"❌ Fehler: {e}")
     finally:

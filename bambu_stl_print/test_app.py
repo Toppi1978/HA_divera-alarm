@@ -54,7 +54,7 @@ os.environ["PATH"] = f"{xvfb.parent}:{os.environ['PATH']}"
 
 calls = []
 app.upload = lambda ip, code, local, remote: calls.append(("upload", ip, remote, zipfile.is_zipfile(local)))
-app.ha = lambda path, payload: calls.append(("ha", path, payload)) or "dev123"
+app.ha = lambda path, payload: calls.append(("ha", path, payload)) or ("True" if "device_entities" in str(payload) else "dev123")
 
 opts = {"printer_ip": "192.0.2.5", "access_code": "x", "printer_profile": P}
 srv = ThreadingHTTPServer(("127.0.0.1", 0), app.make_handler(opts, raw, resolve))
@@ -85,7 +85,7 @@ log = json.loads(req("status")[1])["log"]
 assert "✅ Druck gestartet." in log, log
 assert "1 h 2 min, 12.5 g" in log, log
 assert calls[0] == ("upload", "192.0.2.5", "Halter_v2.gcode.3mf", True), calls
-svc = calls[-1]
+svc = calls[-2]
 assert svc[1] == "services/bambu_lab/print_project_file" and svc[2]["device_id"] == "dev123", svc
 assert svc[2]["filepath"] == "Halter_v2.gcode.3mf" and svc[2]["use_ams"] is True and svc[2]["ams_mapping"] == "1", svc
 n = len(calls)
@@ -96,5 +96,16 @@ for _ in range(50):
     time.sleep(0.1)
 assert "Testlauf" in json.loads(req("status")[1])["log"]
 assert [c[0] for c in calls[n:]] == ["upload"], calls[n:]
+# printer ignores the start: no false success
+app.START_CHECKS = 2
+app.time.sleep = lambda s: None
+app.ha = lambda path, payload: "False" if "device_entities" in str(payload) else "dev123"
+assert req(q, b"solid x")[0] == 202
+for _ in range(50):
+    if not json.loads(req("status")[1])["running"]:
+        break
+    time.sleep(0.1)
+log = json.loads(req("status")[1])["log"]
+assert "nicht bestätigt" in log and "✅ Druck gestartet" not in log, log
 srv.shutdown()
 print("OK")
