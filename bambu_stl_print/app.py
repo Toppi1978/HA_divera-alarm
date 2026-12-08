@@ -144,6 +144,8 @@ def slice_model(model, workdir, raw, printer, process, filament, infill, support
     proc = {
         "type": "process", "name": f"{process} HA", "from": "User", "instantiation": "true",
         "inherits": process,
+        "compatible_printers": [printer],  # the CLI checks this on the user preset itself, not on its parent
+        "compatible_printers_condition": "",
         "sparse_infill_density": f"{infill}%",
         "enable_support": "1" if supports else "0",
     }
