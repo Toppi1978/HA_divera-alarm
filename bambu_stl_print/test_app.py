@@ -29,7 +29,7 @@ for rel, d in profiles.items():
     (bbl / rel).write_text(json.dumps(d))
 
 raw, resolve = app.load_profiles(bbl)
-assert resolve(P) == {"name": P, "type": "machine", "nozzle": "0.4", "instantiation": "true"}
+assert {k: v for k, v in resolve(P).items() if k != "_path"} == {"name": P, "type": "machine", "nozzle": "0.4", "instantiation": "true"}
 assert app.choices(raw, resolve, "process", P) == ["0.20mm Standard @BBL A1"]
 assert app.choices(raw, resolve, "filament", P) == ["Bambu PLA Basic @BBL A1"]
 
@@ -40,7 +40,8 @@ import json, sys, zipfile, pathlib
 a = sys.argv
 out = pathlib.Path(a[a.index('--outputdir') + 1]) / a[a.index('--export-3mf') + 1]
 proc = json.load(open(a[a.index('--load-settings') + 1].split(';')[1]))
-assert proc['sparse_infill_density'] == '30%' and proc['enable_support'] == '1', proc
+assert proc['sparse_infill_density'] == '30%' and proc['enable_support'] == '1' and proc['inherits'] == '0.20mm Standard @BBL A1', proc
+assert json.load(open(a[a.index('--load-settings') + 1].split(';')[0]))['name'] == 'Bambu Lab A1 0.4 nozzle'
 with zipfile.ZipFile(out, 'w') as z:
     z.writestr('Metadata/slice_info.config', '<metadata key="prediction" value="3720"/><metadata key="weight" value="12.5"/>')
 """)
