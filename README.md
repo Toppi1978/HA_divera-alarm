@@ -77,3 +77,13 @@ See [configuration.yaml](configuration.yaml)
 
 ## Have fun with your Divera alarms inside Home Assistant
 If there is anything unclear with my explanation or you find a problem, just open a new discussion or an issue.
+
+---
+
+# Add-on: Bambu STL Druck
+
+Dieses Repository enthält zusätzlich ein Home-Assistant-Add-on, mit dem man STL-Dateien vom iPhone
+an einen Bambu-Lab-Drucker schickt (slicen, übertragen, Druck starten). Details: [bambu_stl_print/DOCS.md](bambu_stl_print/DOCS.md)
+
+Installation: Einstellungen → Add-ons → Add-on-Store → ⋮ → Repositories →
+`https://github.com/Toppi1978/HA_divera-alarm` hinzufügen, dann „Bambu STL Druck“ installieren.
