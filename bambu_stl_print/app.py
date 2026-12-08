@@ -35,7 +35,6 @@ def load_profiles(root):
             except (OSError, ValueError):
                 continue
             if "name" in d:
-                d["_path"] = str(p)
                 raw[d["name"]] = d
 
     def resolve(name, seen=()):
@@ -138,25 +137,23 @@ def slice_info(path):
     return (int(t.group(1)) if t else None), (float(w.group(1)) if w else None)
 
 
-def slice_model(model, workdir, raw, printer, process, filament, infill, supports):
-    # Pass the vendor files as they are and the overrides as a user preset that inherits from them:
-    # a flattened copy loses its Bambu origin and OrcaSlicer then rejects it as a third-party printer.
-    proc = {
-        "type": "process", "name": f"{process} HA", "from": "User", "instantiation": "true",
-        "inherits": process,
-        "compatible_printers": [printer],  # the CLI checks this on the user preset itself, not on its parent
-        "compatible_printers_condition": "",
-        "sparse_infill_density": f"{infill}%",
-        "enable_support": "1" if supports else "0",
-    }
-    (workdir / "process.json").write_text(json.dumps(proc), encoding="utf-8")
+def slice_model(model, workdir, resolve, printer, process, filament, infill, supports):
+    machine = resolve(printer)
+    # The headless slicer insists on an extruder reset per layer with relative E; harmless for the printer.
+    machine["before_layer_change_gcode"] = machine.get("before_layer_change_gcode", "") + "\nG92 E0\n"
+    proc = resolve(process)
+    proc["sparse_infill_density"] = f"{infill}%"
+    proc["enable_support"] = "1" if supports else "0"
+    files = {"machine.json": machine, "process.json": proc, "filament.json": resolve(filament)}
+    for name, data in files.items():
+        (workdir / name).write_text(json.dumps(data), encoding="utf-8")
     out = "druck.gcode.3mf"
     cmd = [
         "xvfb-run", "-a", str(ORCA / "AppRun"),
         "--arrange", "1",
         "--slice", "0",
-        "--load-settings", f"{raw[printer]['_path']};{workdir / 'process.json'}",
-        "--load-filaments", raw[filament]["_path"],
+        "--load-settings", f"{workdir / 'machine.json'};{workdir / 'process.json'}",
+        "--load-filaments", str(workdir / "filament.json"),
         "--outputdir", str(workdir),
         "--export-3mf", out,
         str(model),
@@ -179,14 +176,14 @@ def log(msg):
     print(msg)
 
 
-def run_job(data, filename, params, opts, raw):
+def run_job(data, filename, params, opts, resolve):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             workdir = Path(tmp)
             model = workdir / filename
             model.write_bytes(data)
             log(f"Slice {filename} ({params['process']}, {params['filament']}, {params['infill']} % Infill, Stützen {'an' if params['supports'] else 'aus'}) …")
-            result = slice_model(model, workdir, raw, opts["printer_profile"], params["process"],
+            result = slice_model(model, workdir, resolve, opts["printer_profile"], params["process"],
                                  params["filament"], params["infill"], params["supports"])
             secs, grams = slice_info(result)
             if secs:
@@ -325,7 +322,7 @@ def make_handler(opts, raw, resolve):
                 if job["running"]:
                     return self.send(409, "Es läuft schon ein Auftrag.")
                 job.update(running=True, log=f"{time.strftime('%H:%M:%S')}  Datei empfangen: {name}")
-            threading.Thread(target=run_job, args=(data, name, params, opts, raw), daemon=True).start()
+            threading.Thread(target=run_job, args=(data, name, params, opts, resolve), daemon=True).start()
             self.send(202, "ok")
 
         def log_message(self, *args):
