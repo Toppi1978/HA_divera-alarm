@@ -140,6 +140,9 @@ def slice_info(path):
     return (int(t.group(1)) if t else None), (float(w.group(1)) if w else None)
 
 
+BED_TYPE = "Textured PEI Plate"
+
+
 def slice_model(model, workdir, resolve, printer, process, filament, infill, supports, copies=1):
     machine = resolve(printer)
     # The headless slicer insists on an extruder reset per layer with relative E; harmless for the printer.
@@ -155,6 +158,8 @@ def slice_model(model, workdir, resolve, printer, process, filament, infill, sup
         "xvfb-run", "-a", str(ORCA / "AppRun"),
         "--arrange", "1",
         "--slice", "0",
+        # without it the slicer assumes Cool Plate, where PETG profiles set bed 0 °C
+        "--curr-bed-type", BED_TYPE,
         "--load-settings", f"{workdir / 'machine.json'};{workdir / 'process.json'}",
         "--load-filaments", str(workdir / "filament.json"),
         "--outputdir", str(workdir),
@@ -167,8 +172,11 @@ def slice_model(model, workdir, resolve, printer, process, filament, infill, sup
         raise RuntimeError(f"Slicen fehlgeschlagen (Code {r.returncode}):\n{(r.stdout + r.stderr)[-3000:]}")
     with zipfile.ZipFile(result) as z:
         plates = z.read("Metadata/slice_info.config").decode(errors="ignore").count("<plate>")
+        gcode = z.read("Metadata/plate_1.gcode").decode(errors="ignore")
     if plates > 1:
         raise RuntimeError(f"{copies} Stück passen nicht auf eine Platte ({plates} Platten nötig). Bitte weniger Stück wählen.")
+    if not any(int(t) > 0 for t in re.findall(r"^M1[49]0 S(\d+)", gcode, re.M)):
+        raise RuntimeError("Druckbett bliebe kalt (0 °C) – Druck abgebrochen. Plattentyp/Filament prüfen.")
     return result
 
 

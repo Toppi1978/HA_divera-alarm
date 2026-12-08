@@ -42,10 +42,12 @@ a = sys.argv
 out = pathlib.Path(a[a.index('--outputdir') + 1]) / a[a.index('--export-3mf') + 1]
 proc = json.load(open(a[a.index('--load-settings') + 1].split(';')[1]))
 assert proc['sparse_infill_density'] == '30%' and proc['enable_support'] == '1', proc
+assert a[a.index('--curr-bed-type') + 1] == 'Textured PEI Plate'
 assert 'G92 E0' in json.load(open(a[a.index('--load-settings') + 1].split(';')[0]))['before_layer_change_gcode']
 with zipfile.ZipFile(out, 'w') as z:
     models = [x for x in a if x.endswith('.stl')]
     plates = '<plate>' * (1 if len(models) <= 20 else 2)
+    z.writestr('Metadata/plate_1.gcode', 'M140 S0\\nM190 S' + __import__('os').environ.get('BED', '65') + '\\n')
     z.writestr('Metadata/slice_info.config', plates + '<metadata key="prediction" value="3720"/><metadata key="weight" value="12.5"/>')
 """)
 fake.chmod(0o755)
@@ -107,6 +109,15 @@ for _ in range(50):
     time.sleep(0.1)
 assert "passen nicht auf eine Platte" in json.loads(req("status")[1])["log"]
 assert req(q.replace("copies=20", "copies=51"), b"solid x")[0] == 400
+# cold bed in the sliced file: refuse
+os.environ["BED"] = "0"
+assert req(q + "&dry=1", b"solid x")[0] == 202
+for _ in range(50):
+    if not json.loads(req("status")[1])["running"]:
+        break
+    time.sleep(0.1)
+assert "Druckbett bliebe kalt" in json.loads(req("status")[1])["log"]
+del os.environ["BED"]
 
 # printer ignores the start: no false success
 app.START_CHECKS = 2
